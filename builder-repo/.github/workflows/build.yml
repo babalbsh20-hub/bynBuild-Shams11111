@@ -1,0 +1,39 @@
+name: Build Flutter APK from ZIP
+on:
+  repository_dispatch:
+    types: [build-apk]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download ZIP
+        env:
+          DOWNLOAD_URL: ${{ github.event.client_payload.download_url }}
+          WORKER_SECRET: ${{ secrets.WORKER_SECRET }}
+        run: |
+          test -n "$DOWNLOAD_URL"
+          curl -fsSL -H "X-Worker-Secret: $WORKER_SECRET" "$DOWNLOAD_URL" -o project.zip
+          mkdir project
+          unzip -q project.zip -d project
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Build APK
+        run: |
+          PUBSPEC=$(find project -name pubspec.yaml -print -quit)
+          test -n "$PUBSPEC" || (echo "ZIP must contain a Flutter project"; exit 1)
+          DIR=$(dirname "$PUBSPEC")
+          cd "$DIR"
+          flutter pub get
+          dart run flutter_launcher_icons
+          flutter build apk --release
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          cp build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/output/app-release.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: output/app-release.apk
+          retention-days: 14
